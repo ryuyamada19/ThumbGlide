@@ -1,0 +1,42 @@
+name: Feature request
+description: Suggest a behaviour, config key, or compatibility improvement.
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is awkward or impossible today? Describe the user situation, not just the implementation.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: What should happen? If it is a config key, suggest a name and default.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing keys, workarounds, or a different approach.
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: App, device, Windows version, and whether this is per-app, per-tab, or global.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and the roadmap.
+          required: true
+        - label: This is not a request to expose every internal tuning constant.
+          required: true

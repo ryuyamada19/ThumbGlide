@@ -1,0 +1,49 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore ThumbGlide.sln
+
+      - name: Build
+        run: dotnet build ThumbGlide.sln -c Release --no-restore
+
+      # The Windows smoke tests install a real low-level mouse hook and inject
+      # a wheel packet. Hosted runners have no interactive desktop, so only the
+      # platform-independent model tests run here.
+      - name: Core tests
+        run: dotnet exec tests/ThumbGlide.Tests/bin/Release/net8.0/ThumbGlide.Tests.dll
+
+      - name: Version
+        run: dotnet exec src/ThumbGlide.App/bin/Release/net8.0-windows/ThumbGlide.dll --version

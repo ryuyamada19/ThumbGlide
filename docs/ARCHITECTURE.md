@@ -243,6 +243,8 @@ eats the user's physical event.
   service state. Saves are debounced for 400 ms, a partial or invalid file is
   retried three times at 250 ms, and writes made by the tray itself are ignored
   for 1.5 s so changing a setting does not reload it back over the live state.
+  The retry, unchanged-text and suppression state machine lives in
+  `ConfigReloadTracker` in Core and is unit-tested with an injected clock.
 - A second, dedicated thread performs every `SendInput`. The hook callback only
   enqueues, because injecting from the hook thread deadlocks inside the input
   system (see above).

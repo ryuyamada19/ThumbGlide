@@ -1,0 +1,28 @@
+PackageIdentifier: RyuYamada.ThumbGlide
+PackageVersion: 0.6.0
+PackageLocale: en-US
+Publisher: Ryu Yamada
+PublisherUrl: https://github.com/ryuyamada19
+PublisherSupportUrl: https://github.com/ryuyamada19/ThumbGlide/issues
+PackageName: ThumbGlide
+PackageUrl: https://github.com/ryuyamada19/ThumbGlide
+License: MIT
+LicenseUrl: https://github.com/ryuyamada19/ThumbGlide/blob/main/LICENSE
+ShortDescription: Intent-aware mouse-wheel acceleration for Windows.
+Description: >-
+  ThumbGlide accelerates the mouse wheel by intent: slow, deliberate input stays
+  precise while rapid spins become faster. It also classifies the focused
+  surface so a horizontal thumb wheel stays horizontal on pages that scroll
+  sideways and folds to vertical elsewhere, with per-app and per-tab overrides.
+  A HID++ bridge keeps Logitech thumb wheels in native reporting.
+Moniker: thumbglide
+Tags:
+  - mouse
+  - wheel
+  - scrolling
+  - logitech
+  - hidpp
+  - accessibility
+ReleaseNotesUrl: https://github.com/ryuyamada19/ThumbGlide/releases/tag/v0.6.0
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

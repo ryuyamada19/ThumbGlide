@@ -1,5 +1,12 @@
 # ThumbGlide for Windows
 
+<img src="docs/assets/banner.svg" alt="ThumbGlide — intent-aware mouse-wheel acceleration for Windows" width="100%">
+
+[![build](https://github.com/ryuyamada19/ThumbGlide/actions/workflows/build.yml/badge.svg)](https://github.com/ryuyamada19/ThumbGlide/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/ryuyamada19/ThumbGlide?color=7b61ff)](https://github.com/ryuyamada19/ThumbGlide/releases/latest)
+[![license](https://img.shields.io/badge/license-MIT-4cc9f0.svg)](LICENSE)
+[![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1b2a44.svg)](https://github.com/ryuyamada19/ThumbGlide/releases/latest)
+
 Intent-aware mouse-wheel acceleration for Windows, modeled on
 [ScrollShift](https://github.com/scrollshift-dev/ScrollShift) for Linux.
 
@@ -22,7 +29,7 @@ SendInput wheel packets (tagged, loop-proof)
 foreground application
 ```
 
-Status: **v0.6.0.** The wheel model has 59 unit tests and 13 Windows smoke
+Status: **v0.6.0.** The wheel model has 64 unit tests and 13 Windows smoke
 tests covering hook installation, event delivery, `SendInput` injection,
 synthetic-input suppression and the scrollability probe. See
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for the application test matrix.
@@ -363,3 +370,10 @@ licensed. See [NOTICE.md](NOTICE.md). This project is not affiliated with the
 upstream project.
 
 MIT licensed. See [LICENSE](LICENSE).
+
+## Contributing
+
+Bug reports, compatibility notes and focused pull requests are welcome. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the build, test and hook-safety rules,
+and [SECURITY.md](SECURITY.md) to report a vulnerability privately. Release
+history is in [CHANGELOG.md](CHANGELOG.md).

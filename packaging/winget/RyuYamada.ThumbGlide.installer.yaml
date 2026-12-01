@@ -1,0 +1,11 @@
+PackageIdentifier: RyuYamada.ThumbGlide
+PackageVersion: 0.6.0
+InstallerType: portable
+Commands:
+  - ThumbGlide
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/ryuyamada19/ThumbGlide/releases/download/v0.6.0/ThumbGlide.exe
+    InstallerSha256: 623AC457ACD6991546C876625427A4960B7DABB62079B5BCF08E8310531FCAF3
+ManifestType: installer
+ManifestVersion: 1.6.0

@@ -14,6 +14,7 @@ internal static partial class Program
         TransformerTests.Register();
         ConfigTests.Register();
         HorizontalPolicyTests.Register();
+        ConfigReloadTests.Register();
 
         var failed = 0;
         foreach (var (name, body) in Tests)

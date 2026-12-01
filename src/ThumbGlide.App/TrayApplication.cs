@@ -10,7 +10,6 @@ internal sealed class TrayApplication : ApplicationContext
 {
     private const int ReloadDebounceMs = 400;
     private const int ReloadRetryMs = 250;
-    private const int MaxReloadRetries = 3;
     private const int SelfWriteSuppressMs = 1_500;
 
     private readonly Logger _log;
@@ -30,9 +29,7 @@ internal sealed class TrayApplication : ApplicationContext
     private readonly string _configPath;
     private readonly FileSystemWatcher? _configWatcher;
     private readonly System.Threading.Timer _reloadTimer;
-    private string _lastAppliedText;
-    private long _ignoreWatcherUntil;
-    private int _reloadAttempts;
+    private readonly ConfigReloadTracker _reload = new();
     private ThumbGlideConfig _config;
     private bool _disposed;
 
@@ -140,7 +137,7 @@ internal sealed class TrayApplication : ApplicationContext
         };
         _tray.DoubleClick += (_, _) => SetEnabled(!_config.Enabled);
 
-        _lastAppliedText = ReadConfigText(_configPath);
+        _reload.MarkApplied(ReadConfigText(_configPath));
         _reloadTimer = new System.Threading.Timer(OnReloadTimer, null, Timeout.Infinite, Timeout.Infinite);
         try
         {
@@ -364,7 +361,7 @@ internal sealed class TrayApplication : ApplicationContext
     /// </summary>
     private void ApplyExternalConfig()
     {
-        if (_disposed || Environment.TickCount64 < _ignoreWatcherUntil)
+        if (_disposed || _reload.IsSuppressed(Environment.TickCount64))
         {
             return;
         }
@@ -380,9 +377,9 @@ internal sealed class TrayApplication : ApplicationContext
             return;
         }
 
-        if (string.Equals(text, _lastAppliedText, StringComparison.Ordinal))
+        if (_reload.IsUnchanged(text))
         {
-            _reloadAttempts = 0;
+            _reload.ResetFailures();
             return;
         }
 
@@ -393,20 +390,15 @@ internal sealed class TrayApplication : ApplicationContext
         }
         catch (ConfigException exception)
         {
-            if (_reloadAttempts < MaxReloadRetries)
+            if (RetryReload(exception.Message))
             {
-                RetryReload();
-                return;
+                ShowBalloon($"Configuration error: {exception.Message}", ToolTipIcon.Warning);
             }
 
-            _reloadAttempts = 0;
-            _log.Warn($"Configuration reload failed; keeping previous settings: {exception.Message}");
-            ShowBalloon($"Configuration error: {exception.Message}", ToolTipIcon.Warning);
             return;
         }
 
-        _reloadAttempts = 0;
-        _lastAppliedText = text;
+        _reload.MarkApplied(text);
         _config = config;
         _service.ApplyConfig(config);
         _thumbWheel.Apply(config);
@@ -414,21 +406,20 @@ internal sealed class TrayApplication : ApplicationContext
         _log.Info("Configuration reloaded automatically from disk.");
     }
 
-    private void RetryReload(string? reason = null)
+    private bool RetryReload(string? reason = null)
     {
         if (_disposed)
         {
-            return;
+            return false;
         }
 
-        ++_reloadAttempts;
-        if (_reloadAttempts > MaxReloadRetries)
+        if (!_reload.RegisterFailure())
         {
-            _reloadAttempts = 0;
+            _reload.ResetFailures();
             _log.Warn(
                 "Configuration reload failed; keeping previous settings" +
                 (string.IsNullOrEmpty(reason) ? "." : $": {reason}"));
-            return;
+            return true;
         }
 
         try
@@ -438,6 +429,8 @@ internal sealed class TrayApplication : ApplicationContext
         catch (ObjectDisposedException)
         {
         }
+
+        return false;
     }
 
     private void ReloadConfig()
@@ -447,8 +440,7 @@ internal sealed class TrayApplication : ApplicationContext
             var text = File.ReadAllText(_configPath);
             var config = ThumbGlideConfig.Parse(text);
             _config = config;
-            _lastAppliedText = text;
-            _reloadAttempts = 0;
+            _reload.MarkApplied(text);
             _service.ApplyConfig(config);
             _thumbWheel.Apply(config);
             UpdateStatus();
@@ -509,9 +501,9 @@ internal sealed class TrayApplication : ApplicationContext
 
             // The watcher would otherwise apply our own write a moment later
             // and reset the acceleration state for no reason.
-            _ignoreWatcherUntil = Environment.TickCount64 + SelfWriteSuppressMs;
+            _reload.Suppress(Environment.TickCount64, SelfWriteSuppressMs);
             File.WriteAllText(_configPath, updated);
-            _lastAppliedText = updated;
+            _reload.MarkApplied(updated);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

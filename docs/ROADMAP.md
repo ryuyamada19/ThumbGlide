@@ -1,5 +1,14 @@
 # Roadmap
 
+## Unreleased — Repository tooling
+
+- [x] GitHub Actions workflow builds the solution and runs the core tests on
+      every push and pull request
+- [x] Config reload state machine extracted from the tray and covered by 5 unit
+      tests
+- [x] winget portable manifest and a per-user installer script
+- [x] Issue/PR templates, code of conduct, Dependabot and a README banner
+
 ## 0.6.0 — Renamed to ThumbGlide (current)
 
 - [x] Product, namespaces, assemblies, solution, executable and config class
@@ -16,7 +25,7 @@
       the previous settings running with a tray balloon
 - [x] The app's own tray writes are suppressed so a priority switch does not
       reset acceleration state
-- [ ] Test: reload debounce and self-write suppression (Windows smoke)
+- [x] Test: reload debounce and self-write suppression (5 core cases)
 
 ## 0.5.4 — Per-tab keep rules
 

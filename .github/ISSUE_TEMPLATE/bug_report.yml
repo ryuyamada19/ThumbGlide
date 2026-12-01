@@ -1,0 +1,89 @@
+name: Bug report
+description: Something scrolls the wrong way, does not accelerate, or the tray misbehaves.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please remove window titles and other personal
+        data before pasting logs or config snippets.
+
+  - type: input
+    id: version
+    attributes:
+      label: ThumbGlide version
+      description: Output of `ThumbGlide.exe --version`.
+      placeholder: ThumbGlide for Windows 0.6.0
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: For example Windows 11 24H2 (build 26100).
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Mouse / wheel
+      description: Model and connection (Bluetooth, receiver, cable).
+      placeholder: Logitech MX Master 3S over Bluetooth
+    validations:
+      required: true
+
+  - type: dropdown
+    id: thumbwheel
+    attributes:
+      label: Thumb wheel priority
+      options:
+        - Horizontal when possible (auto)
+        - Vertical always (always)
+        - Horizontal only (off)
+        - Not using a thumb wheel
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Turn the thumb wheel ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnose
+    attributes:
+      label: Diagnostics
+      description: Paste `ThumbGlide.exe --diagnose` (redact window titles) and the relevant config lines.
+      render: text
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I removed personal window titles and paths from the output.
+          required: true
+        - label: I am running the latest release.

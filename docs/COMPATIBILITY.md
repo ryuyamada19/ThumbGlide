@@ -16,6 +16,7 @@ Verification levels:
 | Velocity estimator and profile bounds | verified | `tests/ThumbGlide.Tests` (10 cases) |
 | Transformer delivery, carry, reversal, capacity, determinism | verified | `tests/ThumbGlide.Tests` (12 cases) |
 | Config parsing and key-preserving updates | verified | `tests/ThumbGlide.Tests` (29 cases) |
+| Config reload state (unchanged text, retry budget, self-write suppression) | verified | `tests/ThumbGlide.Tests` (5 cases) |
 | Horizontal fold policy (`off` / `auto` / `always`, `hscroll_apps`, `hscroll_fold_apps`) | verified | `tests/ThumbGlide.Tests` (6 cases) |
 | Window-title keep rules (`hscroll_keep_titles`) | verified | `tests/ThumbGlide.Tests` (2 cases) |
 | Win32 scrollability verdicts and window metadata | verified | `tests/ThumbGlide.Windows.Tests` |
