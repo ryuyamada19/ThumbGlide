@@ -1,5 +1,5 @@
 PackageIdentifier: RyuYamada.ThumbGlide
-PackageVersion: 0.6.0
+PackageVersion: 0.6.1
 PackageLocale: en-US
 Publisher: Ryu Yamada
 PublisherUrl: https://github.com/ryuyamada19
@@ -23,6 +23,6 @@ Tags:
   - logitech
   - hidpp
   - accessibility
-ReleaseNotesUrl: https://github.com/ryuyamada19/ThumbGlide/releases/tag/v0.6.0
+ReleaseNotesUrl: https://github.com/ryuyamada19/ThumbGlide/releases/tag/v0.6.1
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0
