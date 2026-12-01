@@ -53,10 +53,11 @@ if (-not $Source) {
     $Source = Join-Path $PSScriptRoot "..\artifacts\win-x64\$ExeName"
 }
 
-$Source = (Resolve-Path -LiteralPath $Source).Path
 if (-not (Test-Path -LiteralPath $Source -PathType Leaf)) {
     throw "Executable not found: $Source. Run .\build.ps1 -Publish first, or pass -Source."
 }
+
+$Source = (Resolve-Path -LiteralPath $Source).Path
 
 Stop-Running
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
