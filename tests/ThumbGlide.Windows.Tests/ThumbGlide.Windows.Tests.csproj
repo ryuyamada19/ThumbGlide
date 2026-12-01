@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>ThumbGlide.Windows.Tests</RootNamespace>
+    <AssemblyName>ThumbGlide.Windows.Tests</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ThumbGlide.App\ThumbGlide.App.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The UI Automation probe lives in the WPF assemblies. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+  </ItemGroup>
+
+</Project>
