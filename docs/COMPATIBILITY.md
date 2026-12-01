@@ -17,6 +17,9 @@ Verification levels:
 | Transformer delivery, carry, reversal, capacity, determinism | verified | `tests/ThumbGlide.Tests` (12 cases) |
 | Config parsing and key-preserving updates | verified | `tests/ThumbGlide.Tests` (29 cases) |
 | Config reload state (unchanged text, retry budget, self-write suppression) | verified | `tests/ThumbGlide.Tests` (5 cases) |
+| Hook watchdog decision (missing hook, idle mouse, fresh/stale callback, first callback, future clock) | verified | `tests/ThumbGlide.Tests` (6 cases) |
+| Reinstalling a live hook without losing the service | verified | `tests/ThumbGlide.Windows.Tests` |
+| Pause command parsing (`PAUSE`, `PAUSE 0`, bounds, prefix rejection) | verified | `tests/ThumbGlide.Windows.Tests` |
 | Horizontal fold policy (`off` / `auto` / `always`, `hscroll_apps`, `hscroll_fold_apps`) | verified | `tests/ThumbGlide.Tests` (6 cases) |
 | Window-title keep rules (`hscroll_keep_titles`) | verified | `tests/ThumbGlide.Tests` (2 cases) |
 | Win32 scrollability verdicts and window metadata | verified | `tests/ThumbGlide.Windows.Tests` |
@@ -29,6 +32,8 @@ Verification levels:
 | Injection happens off the hook thread | verified | injector queue test fails if it runs inline |
 | Fail-open replays the original delta when injection fails | verified | fake-sender test |
 | Tray thumb-wheel priority switch | expected | menu action re-applies the model and persists `hscroll_fallback`; persistence is unit-tested, the click is manual |
+| Temporary pause (`--pause`, tray **Pause** submenu) | verified | `--pause 8` showed `enabled=false`, then `enabled=true` after expiry; `--pause 0` resumed early |
+| Tray accessibility metadata and access keys | expected | code inspection; a screen-reader pass is still open |
 | Win32 `INPUT` layout | verified | 40 bytes on x64, 28 on x86 |
 | Graceful `--quit` and second-launch notification | expected | manual check after restart |
 | Process can be terminated while the hook is live | expected | manual check after restart |
@@ -39,12 +44,16 @@ Verification levels:
 
 | Application | Expectation | Status |
 | --- | --- | --- |
-| Chrome / Edge (Chromium) | fractional deltas accumulate smoothly; whole-detent bursts animate | untested |
-| Firefox | fractional deltas accumulate; should match Chromium | untested |
-| VS Code / Electron | same Chromium behaviour | untested |
+| Edge, 2400 px wide test page (`auto`, `uia`) | `win32=unknown uia=horizontal`, so the thumb wheel keeps horizontal | verified 2026-11-30 with `--diagnose` |
+| Edge, tall word-wrapped test page (`auto`, `uia`) | `win32=unknown uia=vertical`, so the thumb wheel folds | verified 2026-11-30 with `--diagnose` |
+| OpenCode (Electron) | Chromium mechanism; narrow editor surface reports vertical | verified 2026-11-30, `uia=vertical` |
+| Discord (Electron), narrow channel | Chromium mechanism; folds despite tiny horizontally scrollable labels | verified 2026-11-30, `uia=vertical` |
+| Chrome / Edge (Chromium) | fractional deltas accumulate smoothly; whole-detent bursts animate | expected; classification verified, feel not measured |
+| Firefox | fractional deltas accumulate; should match Chromium | expected; fold via `hscroll_fold_apps = firefox` verified manually |
+| VS Code / Electron | same Chromium behaviour | expected; Electron mechanism verified in OpenCode and Discord |
 | Windows Terminal | wheel lines; sub-detent output may need `fine_output = false` | untested |
-| File Explorer | shell list view; whole detents safest | untested |
-| Notepad / classic Win32 edit | integer line scrolling; `fine_output = false` recommended for `precision`/`fast`/`aggressive` | untested |
+| File Explorer | shell list view; whole detents safest | expected; Win32 probe verified with a WinForms text box |
+| Notepad / classic Win32 edit | integer line scrolling; `fine_output = false` recommended for `precision`/`fast`/`aggressive` | expected; Win32 mechanism verified |
 | WPF / WinUI 3 apps | pixel or fractional scrolling; should accept fine deltas | untested |
 | PDF viewers (Acrobat, SumatraPDF) | often clamp or animate per event; watch for jumpiness | untested |
 | Microsoft Word / Office | line-based zoom and scroll; Ctrl+wheel passthrough is important | untested |
@@ -56,10 +65,30 @@ Verification levels:
 | Chromium / Electron under `hscroll_fallback = auto` | wide pages keep horizontal scrolling, narrow pages fold; tab switches are picked up within a second | verified manually (Edge wide and narrow tabs, Discord) |
 | Firefox under `hscroll_fallback = auto` | exposes no scroll signal, so it stays horizontal; `hscroll_fold_apps = firefox` folds it, including wide pages | verified manually |
 | Google Sheets in Firefox with `hscroll_keep_titles = - Google Sheets` | keeps horizontal scrolling while other Firefox pages still fold | verified manually with a title-matched wide test page |
+| First Chromium probe after a cold start | Chromium builds its accessibility tree lazily; one probe may answer `unknown`, and that wheel burst stays horizontal until the retry or the foreground warm-up lands | known limit |
 | Games using Raw Input | bypasses the message layer | known limit |
 | Elevated foreground windows | injection blocked unless ThumbGlide runs elevated | known limit |
 | RDP / Parsec / automation-injected wheel | passed through unmodified | known limit |
 | UAC prompt / lock screen | different secure desktop; hook does not run | known limit |
+
+## Tray and keyboard access
+
+ThumbGlide is tray-only by design, so the shell's notification-area keyboard
+path is the primary non-mouse route:
+
+- **Win+B** focuses the notification area. Arrow keys select the ThumbGlide
+  icon; **Enter** or **Space** opens its menu, and **Shift+F10** opens the same
+  context menu.
+- Every item has a unique access key (`Enabled`, `Profile`, `Thumb wheel
+  priority`, `Pause`, `Reload config`, ...) and an accessible name and
+  description for screen readers.
+- The **Pause** submenu offers 30 seconds, 5 minutes and 1 hour, plus **Resume
+  now**; its label counts the remaining time. `--pause [seconds]` (0 resumes)
+  and `--quit` provide a terminal route for automation and assistive tools.
+- The inactive icon carries a diagonal slash, so the paused state is not
+  conveyed by color alone. Tray text names the profile and the state.
+- A screen-reader pass (Narrator or NVDA) has **not** been recorded yet. If you
+  use one, please report the result in an issue.
 
 ## Manual test procedure
 
@@ -117,6 +146,18 @@ Use a document or page long enough to make traversal obvious.
     thread injected (a 0.1.0 regression).
 16. **Second launch.** Start the app again; the running instance should show a
     balloon and the second process should exit instead of adding a tray icon.
+17. **Temporary pause.** Open **Pause > For 30 seconds**. The tray icon must dim
+    (and gain a slash), `--status` must print `enabled=false`, and acceleration
+    must return after about 30 seconds without changing the saved `enabled`
+    value. Repeat with `ThumbGlide.exe --pause 8`, then `--pause 0` to resume
+    early. The `Pause > Resume now` label should count down while paused.
+18. **Watchdog.** Move the mouse for a minute while the tray runs;
+    `--status` must keep `hook_reinstalls=0` and a small `hook_age_ms`. The
+    replacement path itself is covered by the Windows smoke test; a real
+    silently-removed hook is repaired the next time the cursor moves.
+19. **Accessibility.** Press Win+B, select the ThumbGlide icon, and open the menu
+    with the keyboard. Every item must be reachable and announced by name;
+    record the screen reader and Windows build here when that pass is done.
 
 If a specific app ignores or over-scrolls fine deltas, set
 `fine_output = false`, reload config, and record the result here.

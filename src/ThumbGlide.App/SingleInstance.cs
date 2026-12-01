@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Pipes;
 using System.Text;
 
@@ -10,7 +11,33 @@ internal static class ControlCommands
     public const string Show = "SHOW";
     public const string Ping = "PING";
     public const string Status = "STATUS";
+    public const string Pause = "PAUSE";
     public const string Ok = "OK";
+
+    /// <summary>
+    /// Parses <c>PAUSE</c> or <c>PAUSE &lt;seconds&gt;</c>. A bare command
+    /// means 30 seconds and 0 means resume.
+    /// </summary>
+    public static bool TryParsePause(string command, out int seconds)
+    {
+        seconds = 0;
+        if (command.Equals(Pause, StringComparison.OrdinalIgnoreCase))
+        {
+            seconds = 30;
+            return true;
+        }
+
+        if (!command.StartsWith(Pause + " ", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return int.TryParse(
+            command[Pause.Length..].Trim(),
+            NumberStyles.Integer,
+            CultureInfo.InvariantCulture,
+            out seconds) && seconds is >= 0 and <= 86_400;
+    }
 }
 
 /// <summary>

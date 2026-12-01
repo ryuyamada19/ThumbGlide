@@ -14,7 +14,7 @@ internal static class StatusLine
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(service);
 
-        var fields = new List<string>(14)
+        var fields = new List<string>(16)
         {
             $"profile={config.Profile}",
             $"hscroll_profile={config.EffectiveHorizontalProfile}",
@@ -30,6 +30,8 @@ internal static class StatusLine
             $"passed={service.PassedThroughPackets}",
             $"suppressed={service.SuppressedPackets}",
             $"failed={service.InjectionFailures}",
+            $"hook_reinstalls={service.HookReinstalls}",
+            $"hook_age_ms={(service.HookActivityMilliseconds == 0 ? -1 : Environment.TickCount64 - service.HookActivityMilliseconds)}",
         };
 
         if (config.HorizontalFoldApps.Count > 0)

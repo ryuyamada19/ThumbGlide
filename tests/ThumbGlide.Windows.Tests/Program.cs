@@ -31,6 +31,34 @@ internal static class Program
             Check.True(WheelService.TryProbe(out var error), $"SetWindowsHookEx failed: {error}");
         });
 
+        failures += Run("hook: the watchdog can replace a live hook", () =>
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "thumbglide-smoke", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+
+            try
+            {
+                var log = new Logger(Path.Combine(directory, "watchdog.log"), echo: false);
+                using var service = new WheelService(ThumbGlideConfig.Default, log);
+                service.Install();
+
+                Check.True(service.TryReinstall(out var error), $"reinstall failed: {error}");
+                Check.True(service.IsInstalled, "the replacement hook is not installed");
+                Check.Equal(1, service.HookReinstalls, "reinstall count");
+                Check.True(service.HookActivityMilliseconds > 0, "the reinstall did not reset the heartbeat");
+            }
+            finally
+            {
+                try
+                {
+                    Directory.Delete(directory, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+
         failures += Run("hook: tagged injection is observed and never re-transformed", () =>
         {
             WithHook(ThumbGlideConfig.Default, service =>
@@ -154,6 +182,22 @@ internal static class Program
 
             Check.True(SingleInstance.TrySend(ControlCommands.Status, pipe, out var status), "no status reply");
             Check.Equal("profile=fast folded=3", status, "status payload");
+        });
+
+        failures += Run("control channel: pause durations are parsed", () =>
+        {
+            Check.True(ControlCommands.TryParsePause("PAUSE", out var bare), "a bare PAUSE is valid");
+            Check.Equal(30, bare, "bare pause duration");
+
+            Check.True(ControlCommands.TryParsePause("PAUSE 0", out var resume), "PAUSE 0 is valid");
+            Check.Equal(0, resume, "resume duration");
+
+            Check.True(ControlCommands.TryParsePause("pause 90", out var ninety), "a lowercase command is valid");
+            Check.Equal(90, ninety, "explicit pause duration");
+
+            Check.True(!ControlCommands.TryParsePause("PAUSE soon", out _), "a non-number must be rejected");
+            Check.True(!ControlCommands.TryParsePause("PAUSE 86401", out _), "an oversized pause must be rejected");
+            Check.True(!ControlCommands.TryParsePause("PAUSED", out _), "a prefix must not match");
         });
 
         failures += Run("fallback: vertical-only controls fold, horizontally scrollable ones do not", () =>

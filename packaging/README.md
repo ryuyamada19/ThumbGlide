@@ -48,16 +48,47 @@ winget install --manifest .\packaging\winget
 ```
 
 To submit to the community repository, copy the three YAML files to
-`manifests/r/RyuYamada/ThumbGlide/0.6.0/` in a fork of
+`manifests/r/RyuYamada/ThumbGlide/<version>/` in a fork of
 [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs), run
 `winget validate`, then open a pull request. Future versions need a new
 `PackageVersion`, a new `InstallerUrl` and the matching `InstallerSha256`.
 
 ## Release checklist
 
-1. Bump the version in `Directory.Build.props` and
-   `src/ThumbGlide.App/ThumbGlide.App.csproj`.
-2. Run `.\build.ps1 -Test` and `.\build.ps1 -Publish`.
-3. Compute `(Get-FileHash artifacts\win-x64\ThumbGlide.exe -Algorithm SHA256).Hash`.
-4. Create a GitHub release tagged `vX.Y.Z` with the executable attached.
-5. Update `winget/` with the new version, URL and hash, then validate.
+The tag-driven `.github/workflows/release.yml` workflow does the mechanical
+part: it verifies the tag against `Directory.Build.props`, builds, runs the core
+tests, publishes the self-contained executable, writes a SHA-256 file, extracts
+the matching `CHANGELOG.md` section and creates or updates the GitHub release.
+The Windows smoke tests stay local because hosted runners have no interactive
+desktop.
+
+1. Bump `Version` in `Directory.Build.props` and `FileVersion` /
+   `InformationalVersion` in `src/ThumbGlide.App/ThumbGlide.App.csproj`.
+2. Move the `Unreleased` entries in `CHANGELOG.md` into a dated `## X.Y.Z`
+   section. The workflow refuses to release without one.
+3. Run `.\build.ps1 -Test` and, optionally, `.\build.ps1 -Publish` for a local
+   smoke check.
+4. Commit and push `main`, then tag and push the tag:
+
+   ```powershell
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+
+5. Confirm the workflow run and the release. The release notes contain the
+   SHA-256 of the uploaded asset.
+6. Update `winget/` with the new `PackageVersion`, `InstallerUrl` and the hash
+   from that release, then validate:
+
+   ```powershell
+   winget validate --manifest .\packaging\winget
+   ```
+
+   The hash must come from the released asset, not from a local publish; a
+   single-file publish is not guaranteed to be byte-identical across machines.
+7. Commit the updated winget manifest and submit it to
+   [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) as described
+   above.
+
+For a retry, run the **release** workflow manually with the existing tag; it
+uploads the assets with `--clobber` and rewrites the notes.

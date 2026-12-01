@@ -14,7 +14,7 @@ notes for specific apps, and focused pull requests.
 ## Build and test
 
 ```powershell
-.\build.ps1 -Test       # build, run 64 core tests and 13 Windows smoke tests
+.\build.ps1 -Test       # build, run 70 core tests and 15 Windows smoke tests
 .\build.ps1 -Publish    # self-contained single-file build in artifacts\win-x64
 ```
 

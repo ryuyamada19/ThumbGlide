@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace ThumbGlide.App;
 
 internal sealed class CommandLineException : Exception
@@ -14,6 +16,8 @@ internal sealed record CommandLineOptions(
     bool Diagnose,
     bool Status,
     bool Quit,
+    bool Pause,
+    int PauseSeconds,
     bool Help,
     bool Version)
 {
@@ -24,11 +28,49 @@ internal sealed record CommandLineOptions(
         var diagnose = false;
         var status = false;
         var quit = false;
+        var pause = false;
+        var pauseSeconds = 30;
         var help = false;
         var version = false;
 
-        foreach (var argument in args)
+        for (var i = 0; i < args.Count; ++i)
         {
+            var argument = args[i];
+            if (argument.Equals("--pause", StringComparison.OrdinalIgnoreCase))
+            {
+                pause = true;
+                if (i + 1 < args.Count && !args[i + 1].StartsWith('-'))
+                {
+                    if (!int.TryParse(
+                            args[i + 1],
+                            NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out pauseSeconds))
+                    {
+                        throw new CommandLineException($"invalid pause duration '{args[i + 1]}'");
+                    }
+
+                    ++i;
+                }
+
+                continue;
+            }
+
+            if (argument.StartsWith("--pause=", StringComparison.OrdinalIgnoreCase))
+            {
+                pause = true;
+                if (!int.TryParse(
+                        argument["--pause=".Length..],
+                        NumberStyles.Integer,
+                        CultureInfo.InvariantCulture,
+                        out pauseSeconds))
+                {
+                    throw new CommandLineException("--pause needs a whole number of seconds");
+                }
+
+                continue;
+            }
+
             switch (argument.ToLowerInvariant())
             {
                 case "--tray":
@@ -72,13 +114,28 @@ internal sealed record CommandLineOptions(
             }
         }
 
-        var modes = (console ? 1 : 0) + (check ? 1 : 0) + (diagnose ? 1 : 0) + (status ? 1 : 0) + (quit ? 1 : 0);
-        if (modes > 1)
+        if (pauseSeconds is < 0 or > 86_400)
         {
-            throw new CommandLineException("--console, --check, --diagnose, --status and --quit are mutually exclusive");
+            throw new CommandLineException("--pause must be between 0 (resume) and 86400 seconds");
         }
 
-        return new CommandLineOptions(console, check, diagnose, status, quit, help, version);
+        var modes = (console ? 1 : 0) + (check ? 1 : 0) + (diagnose ? 1 : 0) +
+            (status ? 1 : 0) + (quit ? 1 : 0) + (pause ? 1 : 0);
+        if (modes > 1)
+        {
+            throw new CommandLineException(
+                "--console, --check, --diagnose, --status, --pause and --quit are mutually exclusive");
+        }
+
+        return new CommandLineOptions(
+            console,
+            check,
+            diagnose,
+            status,
+            quit,
+            pause,
+            pauseSeconds,
+            help,
+            version);
     }
 }
-

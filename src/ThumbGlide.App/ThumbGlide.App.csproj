@@ -11,8 +11,8 @@
     <AssemblyTitle>ThumbGlide for Windows</AssemblyTitle>
     <Product>ThumbGlide for Windows</Product>
     <Description>Intent-aware mouse-wheel acceleration for Windows.</Description>
-    <FileVersion>0.6.0.0</FileVersion>
-    <InformationalVersion>0.6.0</InformationalVersion>
+    <FileVersion>0.6.1.0</FileVersion>
+    <InformationalVersion>0.6.1</InformationalVersion>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 

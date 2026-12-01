@@ -1,7 +1,20 @@
 # Roadmap
 
-## Unreleased — Repository tooling
+## 0.6.1 — Hardening and release tooling (current)
 
+- [x] Hook watchdog: a 10-second cursor-movement check reinstalls a hook that
+      Windows silently removed, with a once-a-minute limit and `--status`
+      counters
+- [x] Temporary pause from the tray (**30 seconds / 5 minutes / 1 hour /
+      Resume now**) and from the command line (`--pause [seconds]`), without
+      changing the saved `enabled` value
+- [x] Accessible tray menu (unique access keys, accessible names and
+      descriptions) and an inactive icon that is slashed as well as recolored
+- [x] Tag-driven release workflow: verifies the tag against
+      `Directory.Build.props`, builds, tests, publishes, checksums, extracts the
+      changelog and creates or updates the GitHub release
+- [x] Real Chromium classification evidence for wide and tall Edge pages,
+      Discord and OpenCode; first-probe limitation documented
 - [x] GitHub Actions workflow builds the solution and runs the core tests on
       every push and pull request
 - [x] Config reload state machine extracted from the tray and covered by 5 unit
@@ -9,7 +22,7 @@
 - [x] winget portable manifest and a per-user installer script
 - [x] Issue/PR templates, code of conduct, Dependabot and a README banner
 
-## 0.6.0 — Renamed to ThumbGlide (current)
+## 0.6.0 — Renamed to ThumbGlide
 
 - [x] Product, namespaces, assemblies, solution, executable and config class
       renamed from ScrollShift to ThumbGlide; upstream attribution preserved

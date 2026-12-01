@@ -26,6 +26,8 @@ internal sealed class WheelService : IDisposable
     private bool _disposed;
     private long _lastInjectionFailureTimestamp;
     private long _lastCallbackFailureTimestamp;
+    private long _hookActivityTimestamp;
+    private int _hookReinstalls;
     private int _lastVerdict = (int)HorizontalVerdict.Unknown;
 
     public WheelService(ThumbGlideConfig config, Logger log)
@@ -48,6 +50,15 @@ internal sealed class WheelService : IDisposable
     }
 
     public bool IsInstalled => _hook != IntPtr.Zero;
+
+    /// <summary>
+    /// Tick count of the last hook callback. The watchdog compares it with
+    /// cursor movement to detect a hook Windows silently removed.
+    /// </summary>
+    public long HookActivityMilliseconds => Volatile.Read(ref _hookActivityTimestamp);
+
+    /// <summary>How many times the watchdog reinstalled the hook.</summary>
+    public int HookReinstalls => Volatile.Read(ref _hookReinstalls);
 
     public long TransformedPackets { get; private set; }
 
@@ -78,6 +89,19 @@ internal sealed class WheelService : IDisposable
             return;
         }
 
+        InstallHook();
+        Volatile.Write(ref _hookActivityTimestamp, Environment.TickCount64);
+
+        _log.Info(
+            $"Mouse hook installed (profile={_config.Profile}, " +
+            $"hscroll_profile={_config.EffectiveHorizontalProfile}, enabled={_config.Enabled}, " +
+            $"fine_output={_config.FineOutput}, ctrl_wheel={Format(_config.CtrlWheel)}, " +
+            $"hscroll_fallback={Format(_config.HorizontalFallback)}, " +
+            $"hscroll_probe={Format(_config.HorizontalProbe)}).");
+    }
+
+    private void InstallHook()
+    {
         _hook = NativeMethods.SetWindowsHookEx(
             NativeMethods.WhMouseLl,
             _hookCallback,
@@ -88,13 +112,49 @@ internal sealed class WheelService : IDisposable
         {
             throw new Win32Exception(Marshal.GetLastWin32Error(), "SetWindowsHookEx(WH_MOUSE_LL) failed");
         }
+    }
 
-        _log.Info(
-            $"Mouse hook installed (profile={_config.Profile}, " +
-            $"hscroll_profile={_config.EffectiveHorizontalProfile}, enabled={_config.Enabled}, " +
-            $"fine_output={_config.FineOutput}, ctrl_wheel={Format(_config.CtrlWheel)}, " +
-            $"hscroll_fallback={Format(_config.HorizontalFallback)}, " +
-            $"hscroll_probe={Format(_config.HorizontalProbe)}).");
+    /// <summary>
+    /// Replaces the hook after the watchdog suspects Windows removed it. A
+    /// duplicate hook is harmless: events this process injects carry
+    /// <see cref="WheelInjector.InjectTag"/> and are passed through, so only
+    /// the first callback transforms a physical event.
+    /// </summary>
+    public bool TryReinstall(out string error)
+    {
+        if (_disposed)
+        {
+            error = "the service is disposed";
+            return false;
+        }
+
+        var previous = _hook;
+        _hook = IntPtr.Zero;
+        if (previous != IntPtr.Zero && !NativeMethods.UnhookWindowsHookEx(previous))
+        {
+            // A silently removed hook has an invalid handle, so this is
+            // expected in exactly the case the watchdog is trying to repair.
+            _log.Warn(
+                "Could not remove the previous mouse hook " +
+                $"({new Win32Exception(Marshal.GetLastWin32Error()).Message}); installing a replacement anyway.");
+        }
+
+        try
+        {
+            InstallHook();
+        }
+        catch (Win32Exception exception)
+        {
+            error = exception.Message;
+            _log.Error("Mouse hook reinstall failed", exception);
+            return false;
+        }
+
+        Volatile.Write(ref _hookActivityTimestamp, Environment.TickCount64);
+        Interlocked.Increment(ref _hookReinstalls);
+        error = string.Empty;
+        _log.Warn("Mouse hook was reinstalled because it stopped reporting input.");
+        return true;
     }
 
     /// <summary>
@@ -161,6 +221,7 @@ internal sealed class WheelService : IDisposable
 
     private IntPtr OnMouse(int nCode, IntPtr wParam, IntPtr lParam)
     {
+        Volatile.Write(ref _hookActivityTimestamp, Environment.TickCount64);
         try
         {
             return ProcessHookEvent(nCode, wParam, lParam);
@@ -357,6 +418,7 @@ internal sealed class WheelService : IDisposable
         }
 
         _disposed = true;
+        Volatile.Write(ref _hookActivityTimestamp, 0);
         if (_hook != IntPtr.Zero)
         {
             if (NativeMethods.UnhookWindowsHookEx(_hook))

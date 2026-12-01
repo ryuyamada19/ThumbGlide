@@ -29,10 +29,28 @@ SendInput wheel packets (tagged, loop-proof)
 foreground application
 ```
 
-Status: **v0.6.0.** The wheel model has 64 unit tests and 13 Windows smoke
+Status: **v0.6.1.** The wheel model has 70 unit tests and 15 Windows smoke
 tests covering hook installation, event delivery, `SendInput` injection,
-synthetic-input suppression and the scrollability probe. See
+synthetic-input suppression, the scrollability probe and the hook watchdog. See
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for the application test matrix.
+
+## At a glance
+
+- **Intent-aware acceleration** — slow input stays precise; fast spins
+  accelerate, bounded by the selected profile.
+- **Adaptive horizontal thumb wheel** — kept horizontal where the page scrolls
+  sideways and folded to vertical where it does not, with per-app
+  (`hscroll_apps`, `hscroll_fold_apps`) and per-tab (`hscroll_keep_titles`)
+  overrides.
+- **Temporary pause** — **Pause > For 30 seconds / 5 minutes / 1 hour** in the
+  tray, or `ThumbGlide.exe --pause [seconds]` from a terminal. The saved
+  `enabled` setting is unchanged.
+- **Self-healing hook** — a watchdog reinstalls the mouse hook if Windows
+  silently removed it, without flipping axes or requiring a restart.
+- **Config auto-reload** — saving `config.conf` applies within about half a
+  second; invalid edits keep the previous settings running.
+- **Accessible tray menu** — unique access keys, accessible names and
+  descriptions, and a disabled icon that is slashed rather than only recolored.
 
 > **Upgrading from 0.1.0:** 0.1.0 could deadlock inside the input system when a
 > wheel packet was injected while the hook thread was busy. A process wedged that
@@ -186,6 +204,7 @@ ThumbGlide.exe --check         validate the configuration and exit
 ThumbGlide.exe --diagnose      environment, config, hook, thumb wheel and autostart status
 ThumbGlide.exe --console       run with console logging (Ctrl+C to stop)
 ThumbGlide.exe --status        counters from the running instance
+ThumbGlide.exe --pause [secs]  pause a running instance (0 resumes; default 30)
 ThumbGlide.exe --quit          stop a running instance gracefully
 ThumbGlide.exe --version
 ThumbGlide.exe --help
@@ -211,6 +230,10 @@ Windows port keeps the same promises with different primitives:
   `dwExtraInfo` tag, so transformed input is never re-transformed.
 - **Exceptions pass through.** Any failure inside the hook callback falls back to
   `CallNextHookEx`.
+- **Self-healing.** Windows silently removes a low-level hook whose callback
+  stops returning in time. A 10-second watchdog reinstalls the hook when the
+  cursor moves while the callback has been silent for 30 seconds; an idle or
+  keyboard-only session never triggers it.
 - **Semantics preserved.** Only `WM_MOUSEWHEEL` and `WM_MOUSEHWHEEL` are touched;
   horizontal wheels, modifiers and high-resolution deltas are handled explicitly.
 

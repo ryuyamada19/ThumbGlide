@@ -1,0 +1,184 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish, for example v0.6.1"
+        required: true
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Resolve version and check the tag
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.inputs.tag }}"
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            $tag = "${{ github.ref_name }}"
+          }
+
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
+            throw "The release tag must look like v1.2.3, got '$tag'."
+          }
+
+          $props = [xml](Get-Content Directory.Build.props)
+          $version = $props.Project.PropertyGroup.Version
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            throw "Directory.Build.props has no Version."
+          }
+
+          if ($tag.TrimStart('v') -ne $version) {
+            throw "Tag $tag does not match Directory.Build.props Version $version. Bump the version first."
+          }
+
+          "TAG=$tag" >> $env:GITHUB_ENV
+          "VERSION=$version" >> $env:GITHUB_ENV
+          Write-Host "Releasing $tag ($version)."
+
+      - name: Restore
+        run: dotnet restore ThumbGlide.sln
+
+      - name: Build
+        run: dotnet build ThumbGlide.sln -c Release --no-restore
+
+      - name: Core tests
+        run: dotnet exec tests/ThumbGlide.Tests/bin/Release/net8.0/ThumbGlide.Tests.dll
+
+      - name: Publish
+        run: >
+          dotnet publish src/ThumbGlide.App/ThumbGlide.App.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:DebugType=None
+          -p:DebugSymbols=false
+          -o artifacts/win-x64
+
+      - name: Verify the published version
+        shell: pwsh
+        run: |
+          $reported = & ./artifacts/win-x64/ThumbGlide.exe --version
+          Write-Host $reported
+          if ($reported -notmatch "\s$([regex]::Escape($env:VERSION))$") {
+            throw "The executable reports '$reported', expected $env:VERSION."
+          }
+
+      - name: Checksum and release notes
+        shell: pwsh
+        run: |
+          $exe = "artifacts/win-x64/ThumbGlide.exe"
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ThumbGlide.exe" | Set-Content "artifacts/win-x64/ThumbGlide.exe.sha256" -Encoding ascii
+
+          $lines = Get-Content CHANGELOG.md
+          $start = -1
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match "^##\s+$([regex]::Escape($env:VERSION))(\s|$)") {
+              $start = $i
+              break
+            }
+          }
+
+          if ($start -lt 0) {
+            throw "CHANGELOG.md has no '## $env:VERSION' section. Record the release before tagging."
+          }
+
+          $end = $lines.Count
+          for ($i = $start + 1; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^##\s') {
+              $end = $i
+              break
+            }
+          }
+
+          $section = ($lines[($start + 1)..($end - 1)] -join "`n").Trim()
+
+          $notes = @"
+          ThumbGlide $env:VERSION
+
+          $section
+
+          ## Install
+
+          Download ``ThumbGlide.exe`` below and run it; the tray icon appears in the
+          notification area. The executable is a self-contained single-file build
+          for Windows 10/11 x64, so the .NET runtime is not required.
+
+          Optional packaging lives in the repository: ``packaging/install.ps1``
+          installs per user, and ``packaging/winget`` is a portable winget manifest.
+
+          ## SHA-256
+
+          ~~~
+          $hash  ThumbGlide.exe
+          ~~~
+
+          ## Notes
+
+          - The build is not code-signed, so SmartScreen may warn. A global mouse
+            hook can also trip heuristic antivirus detections.
+          - No network access, telemetry or update checks. The log at
+            ``%LOCALAPPDATA%\ThumbGlide\thumbglide.log`` stays on the machine.
+          - MIT licensed. The velocity model derives from the upstream
+            [ScrollShift](https://github.com/scrollshift-dev/ScrollShift) project;
+            its notice is in ``NOTICE.md``. ThumbGlide is not affiliated with or
+            endorsed by ScrollShift.
+          "@ -replace '(?m)^          ', ''
+
+          Set-Content release-notes.md $notes -Encoding utf8NoBOM
+          Get-Content release-notes.md
+
+      - name: Publish the GitHub release
+        shell: pwsh
+        run: |
+          $assets = @(
+            "artifacts/win-x64/ThumbGlide.exe",
+            "artifacts/win-x64/ThumbGlide.exe.sha256"
+          )
+
+          gh release view $env:TAG 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Asset upload failed." }
+            gh release edit $env:TAG --title "ThumbGlide $env:VERSION" --notes-file release-notes.md
+            if ($LASTEXITCODE -ne 0) { throw "Release edit failed." }
+          }
+          else {
+            gh release create $env:TAG @assets --verify-tag --title "ThumbGlide $env:VERSION" --notes-file release-notes.md
+            if ($LASTEXITCODE -ne 0) { throw "Release creation failed." }
+          }
+
+          gh release view $env:TAG --json url,assets --jq '"Release: " + .url + " (" + (.assets | length | tostring) + " assets)"'

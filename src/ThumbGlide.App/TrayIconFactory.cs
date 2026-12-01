@@ -26,6 +26,18 @@ internal static class TrayIconFactory
         graphics.DrawEllipse(outline, 6.5f, 1.5f, 19f, 29f);
         graphics.FillRectangle(wheel, 14.4f, 5.5f, 3.2f, 8f);
 
+        if (!enabled)
+        {
+            // The color already changes, but a slash keeps the state legible
+            // for color-blind users and in high-contrast themes.
+            using var slash = new Pen(Color.FromArgb(255, 236, 240, 246), 3.2f)
+            {
+                StartCap = LineCap.Round,
+                EndCap = LineCap.Round,
+            };
+            graphics.DrawLine(slash, 8.5f, 25.5f, 23.5f, 6.5f);
+        }
+
         var handle = bitmap.GetHicon();
         try
         {

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
+using ThumbGlide.App.Interop;
 using ThumbGlide.Core;
 
 namespace ThumbGlide.App;
@@ -11,6 +12,9 @@ internal sealed class TrayApplication : ApplicationContext
     private const int ReloadDebounceMs = 400;
     private const int ReloadRetryMs = 250;
     private const int SelfWriteSuppressMs = 1_500;
+    private const int WatchdogIntervalMs = 10_000;
+    private const int WatchdogCooldownMs = 60_000;
+    private const int MaxPauseSeconds = 24 * 60 * 60;
 
     private readonly Logger _log;
     private readonly WheelService _service;
@@ -20,6 +24,8 @@ internal sealed class TrayApplication : ApplicationContext
     private readonly ToolStripMenuItem _enabledItem;
     private readonly ToolStripMenuItem _profileItem;
     private readonly ToolStripMenuItem _thumbWheelItem;
+    private readonly ToolStripMenuItem _pauseItem;
+    private readonly ToolStripMenuItem _resumeItem;
     private readonly ToolStripMenuItem _autoStartItem;
     private readonly Dictionary<string, ToolStripMenuItem> _profileItems = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<HorizontalFallbackMode, ToolStripMenuItem> _priorityItems = new();
@@ -29,9 +35,20 @@ internal sealed class TrayApplication : ApplicationContext
     private readonly string _configPath;
     private readonly FileSystemWatcher? _configWatcher;
     private readonly System.Threading.Timer _reloadTimer;
+    private readonly System.Windows.Forms.Timer _watchdogTimer;
+    private readonly System.Windows.Forms.Timer _pauseTimer;
     private readonly ConfigReloadTracker _reload = new();
     private ThumbGlideConfig _config;
+    private NativeMethods.Point _lastCursor;
+    private bool _cursorSeen;
+    private bool _pauseActive;
     private bool _disposed;
+    private long _pauseUntil;
+    private long _lastWatchdogReinstall;
+
+    private bool IsTemporarilyPaused => _pauseActive;
+
+    private bool IsActive => _config.Enabled && !IsTemporarilyPaused;
 
     public TrayApplication(
         ThumbGlideConfig config,
@@ -72,21 +89,25 @@ internal sealed class TrayApplication : ApplicationContext
         _thumbWheel = new ThumbWheelGuard(log);
         _thumbWheel.Apply(config);
 
-        _enabledItem = new ToolStripMenuItem("Enabled")
+        _enabledItem = new ToolStripMenuItem("&Enabled")
         {
             CheckOnClick = true,
             Checked = config.Enabled,
-            ToolTipText = "Pause or resume wheel acceleration.",
+            ToolTipText = "Pause or resume wheel acceleration. This choice is saved.",
+            AccessibleName = "Enabled",
+            AccessibleDescription = "Pause or resume wheel acceleration. This choice is saved.",
         };
         _enabledItem.Click += (_, _) => SetEnabled(_enabledItem.Checked);
 
-        _profileItem = new ToolStripMenuItem("Profile");
+        _profileItem = new ToolStripMenuItem("&Profile") { AccessibleName = "Profile" };
         _profileItem.DropDown.ShowItemToolTips = true;
         foreach (var profile in AccelerationProfiles.All)
         {
-            var item = new ToolStripMenuItem(profile.Name)
+            var item = new ToolStripMenuItem($"&{profile.Name}")
             {
                 ToolTipText = profile.Description,
+                AccessibleName = profile.Name,
+                AccessibleDescription = profile.Description,
                 Checked = string.Equals(profile.Name, config.Profile, StringComparison.OrdinalIgnoreCase),
             };
             item.Click += (_, _) => SetProfile(profile.Name);
@@ -94,39 +115,78 @@ internal sealed class TrayApplication : ApplicationContext
             _profileItem.DropDownItems.Add(item);
         }
 
-        _thumbWheelItem = new ToolStripMenuItem("Thumb wheel priority");
+        _thumbWheelItem = new ToolStripMenuItem("Thumb &wheel priority")
+        {
+            AccessibleName = "Thumb wheel priority",
+        };
         _thumbWheelItem.DropDown.ShowItemToolTips = true;
         AddPriorityItem(
             HorizontalFallbackMode.Off,
-            "Horizontal only",
+            "Horizontal &only",
             "Never fold: the thumb wheel always scrolls sideways, including in Firefox.");
         AddPriorityItem(
             HorizontalFallbackMode.Auto,
-            "Horizontal when possible",
+            "Horizontal when &possible",
             "Scroll sideways where the page supports it and fold to vertical elsewhere. " +
             "Apps in hscroll_fold_apps (Firefox) still fold.");
         AddPriorityItem(
             HorizontalFallbackMode.Always,
-            "Vertical always",
+            "&Vertical always",
             "Always scroll the page down, even where it could scroll sideways.");
 
-        _autoStartItem = new ToolStripMenuItem("Start with Windows") { Checked = AutoStart.IsEnabled };
+        _pauseItem = new ToolStripMenuItem("&Pause") { AccessibleName = "Pause" };
+        _pauseItem.DropDown.ShowItemToolTips = true;
+        AddPauseItem("For &30 seconds", 30);
+        AddPauseItem("For &5 minutes", 5 * 60);
+        AddPauseItem("For 1 &hour", 60 * 60);
+        _pauseItem.DropDownItems.Add(new ToolStripSeparator());
+        _resumeItem = new ToolStripMenuItem("&Resume now")
+        {
+            Enabled = false,
+            AccessibleName = "Resume now",
+            AccessibleDescription = "End a temporary pause and restore wheel acceleration.",
+        };
+        _resumeItem.Click += (_, _) => ResumeFromPause(announce: true);
+        _pauseItem.DropDownItems.Add(_resumeItem);
+
+        _autoStartItem = new ToolStripMenuItem("Start with &Windows")
+        {
+            Checked = AutoStart.IsEnabled,
+            AccessibleName = "Start with Windows",
+            AccessibleDescription = "Start ThumbGlide in the notification area when you sign in.",
+        };
         _autoStartItem.Click += (_, _) => ToggleAutoStart();
 
-        _menu = new ContextMenuStrip { ShowItemToolTips = true };
+        var reloadItem = MenuItem("&Reload config", "Reload config", "Apply the config file again.");
+        var openConfigItem = MenuItem("Open &config file", "Open config file", "Open config.conf in Notepad.");
+        var viewLogItem = MenuItem("View &log", "View log", "Open the diagnostic log in Notepad.");
+        var exitItem = MenuItem("E&xit", "Exit", "Stop ThumbGlide and remove the mouse hook.");
+
+        _menu = new ContextMenuStrip
+        {
+            ShowItemToolTips = true,
+            AccessibleName = "ThumbGlide menu",
+            AccessibleDescription = "Wheel acceleration, thumb wheel priority and configuration.",
+        };
         _menu.Items.AddRange(
         [
             _enabledItem,
             _profileItem,
             _thumbWheelItem,
+            _pauseItem,
             new ToolStripSeparator(),
-            new ToolStripMenuItem("Reload config", null, (_, _) => ReloadConfig()),
-            new ToolStripMenuItem("Open config file", null, (_, _) => OpenConfig()),
-            new ToolStripMenuItem("View log", null, (_, _) => ViewLog()),
+            reloadItem,
+            openConfigItem,
+            viewLogItem,
             _autoStartItem,
             new ToolStripSeparator(),
-            new ToolStripMenuItem("Exit", null, (_, _) => ExitThread()),
+            exitItem,
         ]);
+
+        reloadItem.Click += (_, _) => ReloadConfig();
+        openConfigItem.Click += (_, _) => OpenConfig();
+        viewLogItem.Click += (_, _) => ViewLog();
+        exitItem.Click += (_, _) => ExitThread();
 
         _tray = new NotifyIcon
         {
@@ -134,8 +194,16 @@ internal sealed class TrayApplication : ApplicationContext
             Icon = _enabledIcon,
             Text = "ThumbGlide",
             Visible = true,
+            BalloonTipTitle = "ThumbGlide",
         };
-        _tray.DoubleClick += (_, _) => SetEnabled(!_config.Enabled);
+        _tray.DoubleClick += (_, _) => SetEnabled(!IsActive);
+
+        _watchdogTimer = new System.Windows.Forms.Timer { Interval = WatchdogIntervalMs };
+        _watchdogTimer.Tick += (_, _) => CheckHookWatchdog();
+        _watchdogTimer.Start();
+
+        _pauseTimer = new System.Windows.Forms.Timer { Interval = 1_000 };
+        _pauseTimer.Tick += (_, _) => UpdatePauseState();
 
         _reload.MarkApplied(ReadConfigText(_configPath));
         _reloadTimer = new System.Threading.Timer(OnReloadTimer, null, Timeout.Infinite, Timeout.Infinite);
@@ -184,18 +252,194 @@ internal sealed class TrayApplication : ApplicationContext
     /// <summary>
     /// Single-line counters for <c>--status</c>.
     /// </summary>
-    public string StatusReport() => StatusLine.Describe(_config, _service, _thumbWheel);
+    public string StatusReport() => StatusLine.Describe(
+        IsTemporarilyPaused ? _config with { Enabled = false } : _config,
+        _service,
+        _thumbWheel);
+
+    /// <summary>Handles a pause request from another process (<c>--pause</c>).</summary>
+    public void RequestPause(int seconds)
+    {
+        if (_disposed || !_marshal.IsHandleCreated)
+        {
+            return;
+        }
+
+        _marshal.BeginInvoke(new Action(() =>
+        {
+            if (seconds <= 0)
+            {
+                ResumeFromPause(announce: true);
+            }
+            else
+            {
+                PauseFor(seconds);
+            }
+        }));
+    }
+
+    private static ToolStripMenuItem MenuItem(string text, string accessibleName, string description) =>
+        new(text)
+        {
+            AccessibleName = accessibleName,
+            AccessibleDescription = description,
+            ToolTipText = description,
+        };
+
+    private void AddPauseItem(string text, int seconds)
+    {
+        var item = new ToolStripMenuItem(text)
+        {
+            AccessibleName = text.Replace("&", string.Empty),
+            AccessibleDescription = $"Pause wheel acceleration for {DescribeDuration(seconds)}.",
+        };
+        item.Click += (_, _) => PauseFor(seconds);
+        _pauseItem.DropDownItems.Add(item);
+    }
+
+    private void PauseFor(int seconds)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        seconds = Math.Clamp(seconds, 1, MaxPauseSeconds);
+        _pauseActive = true;
+        _pauseUntil = Environment.TickCount64 + seconds * 1000L;
+        _pauseTimer.Start();
+        ApplyServiceConfig(_config);
+        UpdateStatus();
+        _log.Info($"Wheel acceleration paused for {seconds} seconds.");
+        ShowBalloon(
+            $"Wheel acceleration paused for {DescribeDuration(seconds)}. " +
+            "Use Pause > Resume now or double-click the tray icon to resume early.",
+            ToolTipIcon.Info);
+    }
+
+    private void UpdatePauseState()
+    {
+        if (!_pauseActive)
+        {
+            _pauseTimer.Stop();
+            return;
+        }
+
+        var remaining = _pauseUntil - Environment.TickCount64;
+        if (remaining <= 0)
+        {
+            ResumeFromPause(announce: false);
+            return;
+        }
+
+        var seconds = (int)Math.Ceiling(remaining / 1000.0);
+        _resumeItem.Text = $"Resume &now ({seconds}s)";
+        _resumeItem.AccessibleName = $"Resume now ({seconds} seconds)";
+        UpdateTrayText();
+    }
+
+    private void ResumeFromPause(bool announce)
+    {
+        if (!_pauseActive)
+        {
+            return;
+        }
+
+        _pauseActive = false;
+        _pauseUntil = 0;
+        _pauseTimer.Stop();
+        ApplyServiceConfig(_config);
+        UpdateStatus();
+        _log.Info("Wheel acceleration resumed.");
+        if (announce)
+        {
+            ShowBalloon(
+                _config.Enabled
+                    ? "Wheel acceleration resumed."
+                    : "The temporary pause ended, but acceleration is still disabled.",
+                ToolTipIcon.Info);
+        }
+    }
+
+    /// <summary>
+    /// Repairs a hook Windows silently removed. Cursor movement is the evidence
+    /// that the user is using the mouse, so an idle or keyboard-only session
+    /// never triggers a reinstall.
+    /// </summary>
+    private void CheckHookWatchdog()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var mouseMoved = false;
+        if (NativeMethods.GetCursorPos(out var cursor))
+        {
+            mouseMoved = !_cursorSeen || cursor.X != _lastCursor.X || cursor.Y != _lastCursor.Y;
+            _lastCursor = cursor;
+            _cursorSeen = true;
+        }
+
+        var now = Environment.TickCount64;
+        if (!HookWatchdog.ShouldReinstall(
+                _service.IsInstalled,
+                now,
+                _service.HookActivityMilliseconds,
+                mouseMoved))
+        {
+            return;
+        }
+
+        if (_lastWatchdogReinstall != 0 && now - _lastWatchdogReinstall < WatchdogCooldownMs)
+        {
+            return;
+        }
+
+        _lastWatchdogReinstall = now;
+        if (_service.TryReinstall(out var error))
+        {
+            UpdateStatus();
+        }
+        else
+        {
+            ShowBalloon($"The mouse hook could not be reinstalled: {error}", ToolTipIcon.Error);
+        }
+    }
+
+    private void ApplyServiceConfig(ThumbGlideConfig config) =>
+        _service.ApplyConfig(IsTemporarilyPaused ? config with { Enabled = false } : config);
+
+    private static string DescribeDuration(int seconds) => seconds switch
+    {
+        < 60 => $"{seconds} seconds",
+        < 3_600 => $"{seconds / 60} minutes",
+        _ => $"{seconds / 3_600} hour{(seconds == 3_600 ? string.Empty : "s")}",
+    };
+
+    private static string FormatRemaining(long milliseconds)
+    {
+        var seconds = Math.Max(0, (int)Math.Ceiling(milliseconds / 1000.0));
+        return seconds >= 60 ? $"{seconds / 60}:{seconds % 60:00}" : $"{seconds}s";
+    }
 
     private void SetEnabled(bool enabled)
     {
-        if (_config.Enabled == enabled)
+        if (_config.Enabled == enabled && !IsTemporarilyPaused)
         {
             _enabledItem.Checked = enabled;
             return;
         }
 
+        if (_pauseActive)
+        {
+            _pauseActive = false;
+            _pauseUntil = 0;
+            _pauseTimer.Stop();
+        }
+
         _config = _config with { Enabled = enabled };
-        _service.ApplyConfig(_config);
+        ApplyServiceConfig(_config);
         Persist("enabled", enabled ? "true" : "false");
         UpdateStatus();
         _log.Info(enabled ? "Acceleration enabled." : "Acceleration disabled.");
@@ -210,7 +454,7 @@ internal sealed class TrayApplication : ApplicationContext
         }
 
         _config = _config with { Profile = profile.Name };
-        _service.ApplyConfig(_config);
+        ApplyServiceConfig(_config);
         Persist("profile", profile.Name);
         UpdateStatus();
     }
@@ -220,6 +464,8 @@ internal sealed class TrayApplication : ApplicationContext
         var item = new ToolStripMenuItem(text)
         {
             ToolTipText = toolTip,
+            AccessibleName = text.Replace("&", string.Empty),
+            AccessibleDescription = toolTip,
             Checked = _config.HorizontalFallback == mode,
         };
         item.Click += (_, _) => SetPriority(mode);
@@ -240,7 +486,7 @@ internal sealed class TrayApplication : ApplicationContext
         }
 
         _config = _config with { HorizontalFallback = mode };
-        _service.ApplyConfig(_config);
+        ApplyServiceConfig(_config);
         _thumbWheel.Apply(_config);
         Persist("hscroll_fallback", FormatFallback(mode));
         UpdateStatus();
@@ -400,7 +646,7 @@ internal sealed class TrayApplication : ApplicationContext
 
         _reload.MarkApplied(text);
         _config = config;
-        _service.ApplyConfig(config);
+        ApplyServiceConfig(config);
         _thumbWheel.Apply(config);
         UpdateStatus();
         _log.Info("Configuration reloaded automatically from disk.");
@@ -441,7 +687,7 @@ internal sealed class TrayApplication : ApplicationContext
             var config = ThumbGlideConfig.Parse(text);
             _config = config;
             _reload.MarkApplied(text);
-            _service.ApplyConfig(config);
+            ApplyServiceConfig(config);
             _thumbWheel.Apply(config);
             UpdateStatus();
             _log.Info("Configuration reloaded from disk.");
@@ -514,9 +760,22 @@ internal sealed class TrayApplication : ApplicationContext
 
     private void UpdateStatus()
     {
-        _tray.Text = $"ThumbGlide — {_config.Profile} ({( _config.Enabled ? "enabled" : "paused")})";
-        _tray.Icon = _config.Enabled ? _enabledIcon : _disabledIcon;
+        UpdateTrayText();
+        _tray.Icon = IsActive ? _enabledIcon : _disabledIcon;
         _enabledItem.Checked = _config.Enabled;
+        _resumeItem.Enabled = IsTemporarilyPaused;
+
+        if (IsTemporarilyPaused)
+        {
+            var seconds = (int)Math.Ceiling(Math.Max(0, _pauseUntil - Environment.TickCount64) / 1000.0);
+            _resumeItem.Text = $"Resume &now ({seconds}s)";
+            _resumeItem.AccessibleName = $"Resume now ({seconds} seconds)";
+        }
+        else
+        {
+            _resumeItem.Text = "&Resume now";
+            _resumeItem.AccessibleName = "Resume now";
+        }
 
         foreach (var (name, item) in _profileItems)
         {
@@ -531,6 +790,14 @@ internal sealed class TrayApplication : ApplicationContext
         _autoStartItem.Checked = AutoStart.IsEnabled;
     }
 
+    private void UpdateTrayText()
+    {
+        var state = IsTemporarilyPaused
+            ? $"paused {FormatRemaining(_pauseUntil - Environment.TickCount64)}"
+            : _config.Enabled ? "enabled" : "paused";
+        _tray.Text = $"ThumbGlide — {_config.Profile} ({state})";
+    }
+
     private void ShowBalloon(string message, ToolTipIcon icon)
     {
         if (_disposed)
@@ -539,7 +806,10 @@ internal sealed class TrayApplication : ApplicationContext
         }
 
         var text = message.Length > 250 ? message[..250] : message;
-        _tray.ShowBalloonTip(5000, "ThumbGlide", text, icon);
+        _tray.BalloonTipTitle = "ThumbGlide";
+        _tray.BalloonTipText = text;
+        _tray.BalloonTipIcon = icon;
+        _tray.ShowBalloonTip(5000);
     }
 
     protected override void Dispose(bool disposing)
@@ -547,6 +817,10 @@ internal sealed class TrayApplication : ApplicationContext
         if (disposing && !_disposed)
         {
             _disposed = true;
+            _watchdogTimer.Stop();
+            _watchdogTimer.Dispose();
+            _pauseTimer.Stop();
+            _pauseTimer.Dispose();
             _configWatcher?.Dispose();
             _reloadTimer.Dispose();
             _tray.Visible = false;

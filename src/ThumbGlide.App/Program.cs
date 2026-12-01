@@ -61,6 +61,11 @@ internal static class Program
             return RunStatus();
         }
 
+        if (options.Pause)
+        {
+            return RunPause(options.PauseSeconds);
+        }
+
         if (options.Quit)
         {
             return RunQuit();
@@ -320,6 +325,11 @@ internal static class Program
                     return StatusLine.Describe(config, service, thumbWheel);
 
                 default:
+                    if (ControlCommands.TryParsePause(command, out _))
+                    {
+                        return "ERROR pause is not available in console mode";
+                    }
+
                     return null;
             }
         });
@@ -366,6 +376,8 @@ internal static class Program
         Console.WriteLine("passed       events left untouched (our own injections included)");
         Console.WriteLine("suppressed   events swallowed, fully or partially");
         Console.WriteLine("failed       injection failures that fell back to the original delta");
+        Console.WriteLine("hook_reinstalls  automatic hook reinstalls triggered by the watchdog");
+        Console.WriteLine("hook_age_ms      milliseconds since the last hook callback (-1 = none yet)");
         return 0;
     }
 
@@ -379,6 +391,28 @@ internal static class Program
         }
 
         Console.WriteLine("ThumbGlide was asked to exit.");
+        return 0;
+    }
+
+    private static int RunPause(int seconds)
+    {
+        ConsoleBridge.Attach();
+        var command = $"{ControlCommands.Pause} {seconds}";
+        if (!SingleInstance.TrySend(command, out var reply))
+        {
+            Console.WriteLine("ThumbGlide is not running.");
+            return 1;
+        }
+
+        if (reply != ControlCommands.Ok)
+        {
+            Console.WriteLine(reply);
+            return 1;
+        }
+
+        Console.WriteLine(seconds == 0
+            ? "ThumbGlide resumed."
+            : $"ThumbGlide paused for {seconds} seconds.");
         return 0;
     }
 
@@ -434,6 +468,12 @@ internal static class Program
                         return application.StatusReport();
 
                     default:
+                        if (ControlCommands.TryParsePause(command, out var seconds))
+                        {
+                            application.RequestPause(seconds);
+                            return null;
+                        }
+
                         return null;
                 }
             });
@@ -519,6 +559,7 @@ internal static class Program
         Console.WriteLine("  ThumbGlide.exe --console       run with console logging (Ctrl+C to stop)");
         Console.WriteLine("  ThumbGlide.exe --quit          stop a running instance gracefully");
         Console.WriteLine("  ThumbGlide.exe --status        print counters from the running instance");
+        Console.WriteLine("  ThumbGlide.exe --pause [secs]  pause a running instance (0 resumes; default 30)");
         Console.WriteLine("  ThumbGlide.exe --help");
         Console.WriteLine("  ThumbGlide.exe --version");
         Console.WriteLine();

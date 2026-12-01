@@ -228,7 +228,8 @@ depends on the worker keeping up.
 | HID++ read/write fails | handle is abandoned and reopened by the next check |
 | Another instance running | it is asked to show its tray icon; the new process exits |
 | Leftover wedged process | ignored: the control channel only trusts an answer |
-| UI thread blocked | Windows may silently drop the hook; no input is stranded |
+| Hook silently removed after a callback timeout | a 10 s watchdog reinstalls it once the cursor moves; no restart needed |
+| UI thread blocked | Windows may silently drop the hook; the watchdog repairs it afterwards |
 
 `SendInput` failure is the important case: because injection happens first and
 the hook returns `1` only after injection succeeds, a blocked injection never
@@ -259,6 +260,15 @@ eats the user's physical event.
   wheel and a gentler thumb-wheel curve does not slow the main wheel down.
   Folding horizontal into vertical changes only the output axis; the input
   still uses the horizontal profile and estimator.
+- A 10-second `System.Windows.Forms.Timer` feeds the hook watchdog. The hook
+  callback records `Environment.TickCount64` on every event; the timer polls
+  `GetCursorPos` and asks `HookWatchdog` (Core, unit-tested) whether cursor
+  movement has continued while the callback has been silent for 30 seconds.
+  Cursor movement is the trigger because keyboard-only input would otherwise
+  look like a dead hook. A reinstall is rate-limited to once a minute.
+- A 1-second pause timer only tracks the remaining time and the menu label; the
+  hook itself is disabled by applying the live config with `enabled=false`, so
+  the saved `enabled` value and the config file are untouched.
 - `--console` runs the same service on a hidden form's message loop; the tray
   icon is not created.
 
@@ -269,13 +279,15 @@ pipe; an acknowledgement means another instance is alive, so the new process
 asks it to show its balloon and exits. `--quit` sends `QUIT` and gets the reply
 before reporting success.
 
-The server's handler returns a reply line, which defaults to `OK`. `--status`
-uses that to return one `key=value` line of counters (`transformed`, `folded`,
-`driver_injected`, `passed`, `suppressed`, `failed`) plus the active profiles,
-the configured `thumbwheel` policy and the guard's observed
-`thumbwheel_state`. Because the counters are read from the control thread while
-the hook thread increments them, they are diagnostic snapshots, not a consistent
-transaction.
+The server's handler returns a reply line, which defaults to `OK`. `--pause`
+sends `PAUSE <seconds>` (0 resumes) and the handler marshals it onto the UI
+thread, so the tray menu and the command line share one pause path. `--status`
+uses the reply to return one `key=value` line of counters (`transformed`,
+`folded`, `driver_injected`, `passed`, `suppressed`, `failed`,
+`hook_reinstalls`, `hook_age_ms`) plus the active profiles, the configured
+`thumbwheel` policy and the guard's observed `thumbwheel_state`. Because the
+counters are read from the control thread while the hook thread increments them,
+they are diagnostic snapshots, not a consistent transaction.
 
 A mutex would be the obvious alternative, but a process that dies while wedged
 in kernel mode keeps its handles — and therefore keeps the mutex owned — so

@@ -4,10 +4,26 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.6.1 - 2026-11-30
 
 ### Added
 
+- Hook watchdog: a 10-second check reinstalls the low-level hook when the
+  cursor moves but the callback has been silent for 30 seconds. This recovers
+  from the hook Windows silently removes after a callback timeout. `--status`
+  reports `hook_reinstalls` and `hook_age_ms`.
+- Temporary pause: **Pause > For 30 seconds / 5 minutes / 1 hour / Resume now**
+  in the tray, and `ThumbGlide.exe --pause [seconds]` (0 resumes) against a
+  running instance. Pausing never changes the saved `enabled` value.
+- Tag-driven release workflow: it verifies the tag against
+  `Directory.Build.props`, builds, runs the core tests, publishes the
+  self-contained executable, writes a SHA-256 file, extracts the matching
+  `CHANGELOG.md` section and creates or updates the GitHub release.
+- Accessible tray menu: unique access keys, accessible names and descriptions,
+  a pause label that counts down, and an inactive icon with a diagonal slash so
+  state is not conveyed by color alone.
+- Six core watchdog tests and two Windows smoke tests (live hook replacement and
+  pause-command parsing).
 - GitHub Actions workflow that builds the solution and runs the core tests on
   every push and pull request.
 - winget portable manifest and a per-user installer script.
@@ -18,6 +34,9 @@ All notable changes are recorded here. The format follows
 
 - Config reload bookkeeping extracted into `ConfigReloadTracker` and covered by
   five unit tests. Behaviour is unchanged.
+- `docs/COMPATIBILITY.md` now records real Edge (wide and tall), Discord and
+  OpenCode classification results, documents the cold-start UI Automation
+  limitation, and adds a keyboard/screen-reader access section.
 
 ## 0.6.0 - 2026-11-30
 

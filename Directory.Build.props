@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
-    <Version>0.6.0</Version>
+    <Version>0.6.1</Version>
     <Authors>ThumbGlide for Windows contributors</Authors>
     <Copyright>MIT licensed. Inspired by ScrollShift (Linux).</Copyright>
   </PropertyGroup>
