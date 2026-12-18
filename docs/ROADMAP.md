@@ -1,6 +1,6 @@
 # Roadmap
 
-## 0.6.1 — Hardening and release tooling (current)
+## 0.6.1 — Hardening and release tooling
 
 - [x] Hook watchdog: a 10-second cursor-movement check reinstalls a hook that
       Windows silently removed, with a once-a-minute limit and `--status`
@@ -158,27 +158,31 @@
 - [x] Single-instance mutex and private-console detachment
 - [x] Windows smoke tests for hook installation, delivery and injection
 
-## 0.2 — Dogfood and feel
+## Next — 0.6.2 / 0.7 (current)
 
-- [ ] Measure the application matrix in `COMPATIBILITY.md`
-- [ ] Decide whether `fine_output` should be per-profile rather than global
+- [ ] Finish the application matrix in `COMPATIBILITY.md`: Windows Terminal,
+      Microsoft Word, PDF viewers, WPF/WinUI 3 and File Explorer feel. Edge
+      (wide and tall), Discord, OpenCode, Firefox and the Logitech thumb wheel
+      are already recorded.
+- [ ] Session lock/unlock, RDP reconnect and desktop-switch behaviour.
+- [ ] Stress test: synthetic wheel flood, 24-hour soak, multiple mice.
+- [ ] Verify fail-open when the process is suspended or starved.
+- [ ] Diagnostics bundle (`--diagnose bundle.zip`) for support reports.
+- [ ] Decide whether `fine_output` should be per-profile rather than global.
+- [ ] General per-application exclusion list (foreground process passthrough),
+      separate from the `hscroll_apps` horizontal override.
+- [ ] Screen-reader pass (Narrator or NVDA) over the tray menu; accessible names
+      and access keys already exist, and an automated regression test is the
+      planned substitute for the manual checklist.
+- [ ] Submit the validated 0.6.1 manifest to
+      [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs).
+- [ ] Collect latency and CPU baselines during long scrolling sessions.
 - [ ] Tune delivery (event chunk size, carry policy) only where measurements
-      justify it; profile constants stay frozen
-- [ ] Add per-application exclusion list (foreground process name passthrough)
-- [ ] Add a "pause for 30 seconds" tray action for games and remote sessions
-- [ ] Collect latency/CPU baselines during long scrolling sessions
+      justify it; profile constants stay frozen.
 
-## 0.3 — Hardening
+## Later
 
-- [ ] Session lock/unlock, RDP reconnect and desktop-switch behaviour
-- [ ] Hook liveness watchdog with automatic reinstall
-- [ ] Config file watcher with debounce and safe fallback on partial writes
-- [ ] Rotation and diagnostics bundle (`--diagnose bundle.zip`)
-- [ ] Stress test: synthetic wheel flood, 24-hour soak, multiple mice
-- [ ] Verify fail-open when the process is suspended or starved
-- [ ] Accessibility review of tray-only controls
-
-## 0.4 — Per-device backend (optional)
+### Per-device backend (optional)
 
 - [ ] Evaluate Interception driver: per-device capture, Raw Input games,
       per-device enable list
@@ -187,13 +191,14 @@
 - [ ] Keep the user-mode backend as the default and the safe fallback
 - [ ] Document the driver's security/permission story separately
 
-## 1.0 — Distribution
+### 1.0 — Distribution
 
+- [x] Release checksums (shipped with the tag-driven release workflow in 0.6.1)
 - [ ] Signed self-contained binary
 - [ ] Installer with per-user and per-machine options
 - [ ] Update path with signature verification
 - [ ] First-run onboarding and profile preview
-- [ ] Reproducible CI builds and release checksums
+- [ ] Reproducible CI builds (byte-identical output across machines)
 - [ ] User documentation site
 
 ## Non-goals
