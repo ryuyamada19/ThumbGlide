@@ -4,6 +4,29 @@ All notable changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- Automated tray-menu accessibility audit (`TrayMenu.Create` and
+  `MenuAccessibility.Problems`) with four Windows tests covering unique access
+  keys, accessible names and descriptions, checked state, and the audit's own
+  failure reporting.
+
+### Fixed
+
+- Tray menu access-key collisions: `Profile` and `Pause` both used P, and
+  `Thumb wheel priority` and `Start with Windows` both used W. The keys are now
+  `Pro&file`, `&Pause`, `Thumb &wheel priority` and `&Start with Windows`.
+- The Profile, Thumb wheel priority and Pause submenu parents had no
+  `AccessibleDescription`.
+
+### Changed
+
+- Tray menu construction moved from `TrayApplication` into `TrayMenu`, with
+  callbacks passed through `TrayMenuHandlers`, so tests build the real menu tree
+  without a tray icon, hook or message loop.
+
 ## 0.6.1 - 2026-11-30
 
 ### Added

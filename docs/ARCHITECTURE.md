@@ -239,6 +239,12 @@ eats the user's physical event.
 
 - The hook, transformer, tray menu and config reload all run on the UI thread.
   No locks are needed on the hot path.
+- The menu tree is built by `TrayMenu.Create` from a `TrayMenuHandlers` record of
+  callbacks, so the real tree can be constructed without a tray icon, hook or
+  message loop. `MenuAccessibility.Problems` audits every item for an access
+  key, a unique key within its level, an accessible name and a description; the
+  Windows tests assert the shipped menu is clean and that the audit reports
+  injected defects.
 - A `FileSystemWatcher` only schedules a debounced timer; the timer marshals the
   actual read and parse back onto the UI thread, so the watcher never touches
   service state. Saves are debounced for 400 ms, a partial or invalid file is

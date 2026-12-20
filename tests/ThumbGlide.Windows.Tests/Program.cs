@@ -425,6 +425,79 @@ internal static class Program
             }
         });
 
+        failures += Run("menu: every tray item is keyboard and screen-reader reachable", () =>
+        {
+            var menu = BuildMenu();
+            try
+            {
+                var problems = MenuAccessibility.Problems(menu.Strip);
+                Check.True(
+                    problems.Count == 0,
+                    "accessibility problems: " + string.Join("; ", problems));
+                Check.Equal("ThumbGlide menu", menu.Strip.AccessibleName, "menu name");
+                Check.True(menu.Strip.Items.Count >= 11, "top-level item count");
+            }
+            finally
+            {
+                menu.Strip.Dispose();
+            }
+        });
+
+        failures += Run("menu: checked state follows the configuration", () =>
+        {
+            var config = ThumbGlideConfig.Default with
+            {
+                Profile = "precision",
+                HorizontalFallback = HorizontalFallbackMode.Always,
+            };
+            var menu = BuildMenu(config, autoStartEnabled: true);
+            try
+            {
+                Check.True(menu.Profiles["precision"].Checked, "the configured profile is checked");
+                Check.True(
+                    menu.Priorities[HorizontalFallbackMode.Always].Checked,
+                    "the configured priority is checked");
+                Check.True(menu.AutoStart.Checked, "autostart reflects the startup state");
+                Check.True(!menu.Resume.Enabled, "resume starts disabled while not paused");
+                Check.Equal(AccelerationProfiles.All.Count, menu.Profiles.Count, "profile item count");
+                Check.Equal(3, menu.Priorities.Count, "priority item count");
+                Check.Equal(
+                    4,
+                    menu.Pause.DropDownItems.OfType<ToolStripMenuItem>().Count(),
+                    "pause item count");
+            }
+            finally
+            {
+                menu.Strip.Dispose();
+            }
+        });
+
+        failures += Run("menu: the audit reports missing labels and duplicate keys", () =>
+        {
+            using var strip = new ContextMenuStrip();
+            strip.Items.Add(new ToolStripMenuItem("&Alpha"));
+            strip.Items.Add(new ToolStripMenuItem("&Again"));
+
+            var problems = MenuAccessibility.Problems(strip);
+            Check.True(
+                problems.Any(p => p.Contains("missing AccessibleName", StringComparison.Ordinal)),
+                "a missing accessible name was not reported");
+            Check.True(
+                problems.Any(p => p.Contains("missing AccessibleDescription", StringComparison.Ordinal)),
+                "a missing accessible description was not reported");
+            Check.True(
+                problems.Any(p => p.Contains("already used by", StringComparison.Ordinal)),
+                "the duplicate access key was not reported");
+        });
+
+        failures += Run("menu: access-key parsing skips escaped ampersands", () =>
+        {
+            Check.Equal((char?)'E', MenuAccessibility.AccessKey("&Enabled"), "leading key");
+            Check.Equal((char?)'c', MenuAccessibility.AccessKey("A && B &c"), "escaped ampersand");
+            Check.Equal<char?>(null, MenuAccessibility.AccessKey("No key"), "no key");
+            Check.Equal<char?>(null, MenuAccessibility.AccessKey(null), "null text");
+        });
+
         Console.WriteLine();
         Console.WriteLine(failures == 0 ? "windows smoke tests passed" : $"{failures} windows smoke test(s) failed");
         return failures == 0 ? 0 : 1;
@@ -497,6 +570,25 @@ internal static class Program
             }
         }
     }
+
+    /// <summary>Builds the real tray menu with no-op callbacks for inspection.</summary>
+    private static TrayMenu BuildMenu(
+        ThumbGlideConfig? config = null,
+        bool autoStartEnabled = false) =>
+        TrayMenu.Create(
+            config ?? ThumbGlideConfig.Default,
+            autoStartEnabled,
+            new TrayMenuHandlers(
+                SetEnabled: _ => { },
+                SetProfile: _ => { },
+                SetPriority: _ => { },
+                PauseFor: _ => { },
+                Resume: () => { },
+                ToggleAutoStart: () => { },
+                ReloadConfig: () => { },
+                OpenConfig: () => { },
+                ViewLog: () => { },
+                Exit: () => { }));
 
     /// <summary>Pumps messages until <paramref name="condition"/> holds.</summary>
     private static bool WaitFor(Func<bool> condition, int timeoutMs = 2000)

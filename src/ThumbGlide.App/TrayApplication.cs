@@ -22,13 +22,10 @@ internal sealed class TrayApplication : ApplicationContext
     private readonly NotifyIcon _tray;
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _enabledItem;
-    private readonly ToolStripMenuItem _profileItem;
-    private readonly ToolStripMenuItem _thumbWheelItem;
-    private readonly ToolStripMenuItem _pauseItem;
     private readonly ToolStripMenuItem _resumeItem;
     private readonly ToolStripMenuItem _autoStartItem;
-    private readonly Dictionary<string, ToolStripMenuItem> _profileItems = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<HorizontalFallbackMode, ToolStripMenuItem> _priorityItems = new();
+    private readonly IReadOnlyDictionary<string, ToolStripMenuItem> _profileItems;
+    private readonly IReadOnlyDictionary<HorizontalFallbackMode, ToolStripMenuItem> _priorityItems;
     private readonly Icon _enabledIcon;
     private readonly Icon _disabledIcon;
     private readonly Control _marshal = new();
@@ -89,104 +86,27 @@ internal sealed class TrayApplication : ApplicationContext
         _thumbWheel = new ThumbWheelGuard(log);
         _thumbWheel.Apply(config);
 
-        _enabledItem = new ToolStripMenuItem("&Enabled")
-        {
-            CheckOnClick = true,
-            Checked = config.Enabled,
-            ToolTipText = "Pause or resume wheel acceleration. This choice is saved.",
-            AccessibleName = "Enabled",
-            AccessibleDescription = "Pause or resume wheel acceleration. This choice is saved.",
-        };
-        _enabledItem.Click += (_, _) => SetEnabled(_enabledItem.Checked);
+        var menu = TrayMenu.Create(
+            config,
+            AutoStart.IsEnabled,
+            new TrayMenuHandlers(
+                SetEnabled: SetEnabled,
+                SetProfile: SetProfile,
+                SetPriority: SetPriority,
+                PauseFor: PauseFor,
+                Resume: () => ResumeFromPause(announce: true),
+                ToggleAutoStart: ToggleAutoStart,
+                ReloadConfig: ReloadConfig,
+                OpenConfig: OpenConfig,
+                ViewLog: ViewLog,
+                Exit: ExitThread));
 
-        _profileItem = new ToolStripMenuItem("&Profile") { AccessibleName = "Profile" };
-        _profileItem.DropDown.ShowItemToolTips = true;
-        foreach (var profile in AccelerationProfiles.All)
-        {
-            var item = new ToolStripMenuItem($"&{profile.Name}")
-            {
-                ToolTipText = profile.Description,
-                AccessibleName = profile.Name,
-                AccessibleDescription = profile.Description,
-                Checked = string.Equals(profile.Name, config.Profile, StringComparison.OrdinalIgnoreCase),
-            };
-            item.Click += (_, _) => SetProfile(profile.Name);
-            _profileItems[profile.Name] = item;
-            _profileItem.DropDownItems.Add(item);
-        }
-
-        _thumbWheelItem = new ToolStripMenuItem("Thumb &wheel priority")
-        {
-            AccessibleName = "Thumb wheel priority",
-        };
-        _thumbWheelItem.DropDown.ShowItemToolTips = true;
-        AddPriorityItem(
-            HorizontalFallbackMode.Off,
-            "Horizontal &only",
-            "Never fold: the thumb wheel always scrolls sideways, including in Firefox.");
-        AddPriorityItem(
-            HorizontalFallbackMode.Auto,
-            "Horizontal when &possible",
-            "Scroll sideways where the page supports it and fold to vertical elsewhere. " +
-            "Apps in hscroll_fold_apps (Firefox) still fold.");
-        AddPriorityItem(
-            HorizontalFallbackMode.Always,
-            "&Vertical always",
-            "Always scroll the page down, even where it could scroll sideways.");
-
-        _pauseItem = new ToolStripMenuItem("&Pause") { AccessibleName = "Pause" };
-        _pauseItem.DropDown.ShowItemToolTips = true;
-        AddPauseItem("For &30 seconds", 30);
-        AddPauseItem("For &5 minutes", 5 * 60);
-        AddPauseItem("For 1 &hour", 60 * 60);
-        _pauseItem.DropDownItems.Add(new ToolStripSeparator());
-        _resumeItem = new ToolStripMenuItem("&Resume now")
-        {
-            Enabled = false,
-            AccessibleName = "Resume now",
-            AccessibleDescription = "End a temporary pause and restore wheel acceleration.",
-        };
-        _resumeItem.Click += (_, _) => ResumeFromPause(announce: true);
-        _pauseItem.DropDownItems.Add(_resumeItem);
-
-        _autoStartItem = new ToolStripMenuItem("Start with &Windows")
-        {
-            Checked = AutoStart.IsEnabled,
-            AccessibleName = "Start with Windows",
-            AccessibleDescription = "Start ThumbGlide in the notification area when you sign in.",
-        };
-        _autoStartItem.Click += (_, _) => ToggleAutoStart();
-
-        var reloadItem = MenuItem("&Reload config", "Reload config", "Apply the config file again.");
-        var openConfigItem = MenuItem("Open &config file", "Open config file", "Open config.conf in Notepad.");
-        var viewLogItem = MenuItem("View &log", "View log", "Open the diagnostic log in Notepad.");
-        var exitItem = MenuItem("E&xit", "Exit", "Stop ThumbGlide and remove the mouse hook.");
-
-        _menu = new ContextMenuStrip
-        {
-            ShowItemToolTips = true,
-            AccessibleName = "ThumbGlide menu",
-            AccessibleDescription = "Wheel acceleration, thumb wheel priority and configuration.",
-        };
-        _menu.Items.AddRange(
-        [
-            _enabledItem,
-            _profileItem,
-            _thumbWheelItem,
-            _pauseItem,
-            new ToolStripSeparator(),
-            reloadItem,
-            openConfigItem,
-            viewLogItem,
-            _autoStartItem,
-            new ToolStripSeparator(),
-            exitItem,
-        ]);
-
-        reloadItem.Click += (_, _) => ReloadConfig();
-        openConfigItem.Click += (_, _) => OpenConfig();
-        viewLogItem.Click += (_, _) => ViewLog();
-        exitItem.Click += (_, _) => ExitThread();
+        _menu = menu.Strip;
+        _enabledItem = menu.Enabled;
+        _resumeItem = menu.Resume;
+        _autoStartItem = menu.AutoStart;
+        _profileItems = menu.Profiles;
+        _priorityItems = menu.Priorities;
 
         _tray = new NotifyIcon
         {
@@ -278,25 +198,6 @@ internal sealed class TrayApplication : ApplicationContext
         }));
     }
 
-    private static ToolStripMenuItem MenuItem(string text, string accessibleName, string description) =>
-        new(text)
-        {
-            AccessibleName = accessibleName,
-            AccessibleDescription = description,
-            ToolTipText = description,
-        };
-
-    private void AddPauseItem(string text, int seconds)
-    {
-        var item = new ToolStripMenuItem(text)
-        {
-            AccessibleName = text.Replace("&", string.Empty),
-            AccessibleDescription = $"Pause wheel acceleration for {DescribeDuration(seconds)}.",
-        };
-        item.Click += (_, _) => PauseFor(seconds);
-        _pauseItem.DropDownItems.Add(item);
-    }
-
     private void PauseFor(int seconds)
     {
         if (_disposed)
@@ -312,7 +213,7 @@ internal sealed class TrayApplication : ApplicationContext
         UpdateStatus();
         _log.Info($"Wheel acceleration paused for {seconds} seconds.");
         ShowBalloon(
-            $"Wheel acceleration paused for {DescribeDuration(seconds)}. " +
+            $"Wheel acceleration paused for {TrayMenu.DescribeDuration(seconds)}. " +
             "Use Pause > Resume now or double-click the tray icon to resume early.",
             ToolTipIcon.Info);
     }
@@ -410,13 +311,6 @@ internal sealed class TrayApplication : ApplicationContext
     private void ApplyServiceConfig(ThumbGlideConfig config) =>
         _service.ApplyConfig(IsTemporarilyPaused ? config with { Enabled = false } : config);
 
-    private static string DescribeDuration(int seconds) => seconds switch
-    {
-        < 60 => $"{seconds} seconds",
-        < 3_600 => $"{seconds / 60} minutes",
-        _ => $"{seconds / 3_600} hour{(seconds == 3_600 ? string.Empty : "s")}",
-    };
-
     private static string FormatRemaining(long milliseconds)
     {
         var seconds = Math.Max(0, (int)Math.Ceiling(milliseconds / 1000.0));
@@ -457,20 +351,6 @@ internal sealed class TrayApplication : ApplicationContext
         ApplyServiceConfig(_config);
         Persist("profile", profile.Name);
         UpdateStatus();
-    }
-
-    private void AddPriorityItem(HorizontalFallbackMode mode, string text, string toolTip)
-    {
-        var item = new ToolStripMenuItem(text)
-        {
-            ToolTipText = toolTip,
-            AccessibleName = text.Replace("&", string.Empty),
-            AccessibleDescription = toolTip,
-            Checked = _config.HorizontalFallback == mode,
-        };
-        item.Click += (_, _) => SetPriority(mode);
-        _priorityItems[mode] = item;
-        _thumbWheelItem.DropDownItems.Add(item);
     }
 
     /// <summary>

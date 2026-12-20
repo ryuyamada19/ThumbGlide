@@ -171,9 +171,12 @@
 - [ ] Decide whether `fine_output` should be per-profile rather than global.
 - [ ] General per-application exclusion list (foreground process passthrough),
       separate from the `hscroll_apps` horizontal override.
-- [ ] Screen-reader pass (Narrator or NVDA) over the tray menu; accessible names
-      and access keys already exist, and an automated regression test is the
-      planned substitute for the manual checklist.
+- [x] Automated tray-menu accessibility audit: unique access keys, accessible
+      names and descriptions, checked state (4 Windows tests; fixed the
+      `Profile`/`Pause` and `Thumb wheel priority`/`Start with Windows` key
+      collisions and three missing descriptions)
+- [ ] Screen-reader pass (Narrator or NVDA) over the tray menu — the only
+      accessibility step a test cannot cover.
 - [ ] Submit the validated 0.6.1 manifest to
       [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs).
 - [ ] Collect latency and CPU baselines during long scrolling sessions.

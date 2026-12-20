@@ -29,9 +29,10 @@ SendInput wheel packets (tagged, loop-proof)
 foreground application
 ```
 
-Status: **v0.6.1.** The wheel model has 70 unit tests and 15 Windows smoke
+Status: **v0.6.1.** The wheel model has 70 unit tests and 19 Windows smoke
 tests covering hook installation, event delivery, `SendInput` injection,
-synthetic-input suppression, the scrollability probe and the hook watchdog. See
+synthetic-input suppression, the scrollability probe, the hook watchdog and the
+tray menu's accessibility metadata. See
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for the application test matrix.
 
 ## At a glance

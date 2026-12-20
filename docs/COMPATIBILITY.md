@@ -33,7 +33,8 @@ Verification levels:
 | Fail-open replays the original delta when injection fails | verified | fake-sender test |
 | Tray thumb-wheel priority switch | expected | menu action re-applies the model and persists `hscroll_fallback`; persistence is unit-tested, the click is manual |
 | Temporary pause (`--pause`, tray **Pause** submenu) | verified | `--pause 8` showed `enabled=false`, then `enabled=true` after expiry; `--pause 0` resumed early |
-| Tray accessibility metadata and access keys | expected | code inspection; a screen-reader pass is still open |
+| Menu audit flags missing names, descriptions and duplicate keys | verified | negative test in `tests/ThumbGlide.Windows.Tests` |
+| Tray menu accessibility (unique access keys, names, descriptions, checked state) | verified automatically | menu audit in `tests/ThumbGlide.Windows.Tests`; a manual screen-reader pass is still open |
 | Win32 `INPUT` layout | verified | 40 bytes on x64, 28 on x86 |
 | Graceful `--quit` and second-launch notification | expected | manual check after restart |
 | Process can be terminated while the hook is live | expected | manual check after restart |
@@ -79,9 +80,12 @@ path is the primary non-mouse route:
 - **Win+B** focuses the notification area. Arrow keys select the ThumbGlide
   icon; **Enter** or **Space** opens its menu, and **Shift+F10** opens the same
   context menu.
-- Every item has a unique access key (`Enabled`, `Profile`, `Thumb wheel
-  priority`, `Pause`, `Reload config`, ...) and an accessible name and
-  description for screen readers.
+- Every item has a unique access key within its menu level (`Enabled` E,
+  `Profile` F, `Thumb wheel priority` W, `Pause` P, ...) and a non-empty
+  accessible name and description. `tests/ThumbGlide.Windows.Tests` builds the
+  real menu through `TrayMenu.Create` and audits it; the original build had
+  `Profile`/`Pause` and `Thumb wheel priority`/`Start with Windows` sharing
+  keys, which the audit now prevents.
 - The **Pause** submenu offers 30 seconds, 5 minutes and 1 hour, plus **Resume
   now**; its label counts the remaining time. `--pause [seconds]` (0 resumes)
   and `--quit` provide a terminal route for automation and assistive tools.
